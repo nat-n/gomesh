@@ -311,11 +311,25 @@ func (f *face) calculateKp() {
 	cz := (f.Vertices[0].Coords[2] + f.Vertices[1].Coords[2] + f.Vertices[2].Coords[2]) / 3
 	d := -(a*cx + b*cy + c*cz)
 
+	// Weight the fundamental quadric by triangle area so that larger faces
+	// contribute proportionally more to their vertices' error, as in MeshLab.
+	// area = half the magnitude of the cross product of two triangle edges.
+	e1x := f.Vertices[1].Coords[0] - f.Vertices[0].Coords[0]
+	e1y := f.Vertices[1].Coords[1] - f.Vertices[0].Coords[1]
+	e1z := f.Vertices[1].Coords[2] - f.Vertices[0].Coords[2]
+	e2x := f.Vertices[2].Coords[0] - f.Vertices[0].Coords[0]
+	e2y := f.Vertices[2].Coords[1] - f.Vertices[0].Coords[1]
+	e2z := f.Vertices[2].Coords[2] - f.Vertices[0].Coords[2]
+	crx := e1y*e2z - e1z*e2y
+	cry := e1z*e2x - e1x*e2z
+	crz := e1x*e2y - e1y*e2x
+	area := 0.5 * math.Sqrt(crx*crx+cry*cry+crz*crz)
+
 	f.Kp = &Quadric{
-		a * a, a * b, a * c, a * d,
-		b * b, b * c, b * d,
-		c * c, c * d,
-		d * d,
+		area * a * a, area * a * b, area * a * c, area * a * d,
+		area * b * b, area * b * c, area * b * d,
+		area * c * c, area * c * d,
+		area * d * d,
 	}
 }
 
