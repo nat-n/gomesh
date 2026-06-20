@@ -109,55 +109,48 @@ func (e *edge) calculateError() {
 	e.Q.Add(e.V1.Q)
 	e.Q.Add(e.V2.Q)
 
-	det := Q.Determinant()
-	// if det != 0 && false { // BLOCKED
-	e.CollapseTarget[0] = (Q[3]*Q[5]*Q[5] - Q[2]*Q[6]*Q[5] - Q[3]*Q[4]*Q[7] + Q[1]*Q[6]*Q[7] + Q[2]*Q[4]*Q[8] - Q[1]*Q[5]*Q[8]) / det
-	e.CollapseTarget[1] = (Q[2]*Q[6]*Q[2] - Q[3]*Q[5]*Q[2] + Q[3]*Q[1]*Q[7] - Q[0]*Q[6]*Q[7] - Q[2]*Q[1]*Q[8] + Q[0]*Q[5]*Q[8]) / det
-	e.CollapseTarget[2] = (Q[3]*Q[4]*Q[2] - Q[1]*Q[6]*Q[2] - Q[3]*Q[1]*Q[5] + Q[0]*Q[6]*Q[5] + Q[1]*Q[1]*Q[8] - Q[0]*Q[4]*Q[8]) / det
+	// The optimal collapse position v minimises v^T Q v. Setting the gradient
+	// to zero gives A v = -b, where A is the upper-left 3x3 of the quadric and
+	// b = (Q3, Q6, Q8). So v is obtained by inverting that 3x3 sub-matrix only,
+	// NOT the full 4x4 quadric (which is rank-deficient for a sum of plane
+	// quadrics, hence its determinant is ~0 and unusable here). Solve via
+	// Cramer's rule; detA is the determinant of the 3x3 sub-matrix.
+	detA := Q[0]*Q[4]*Q[7] - Q[0]*Q[5]*Q[5] - Q[1]*Q[1]*Q[7] + 2*Q[1]*Q[2]*Q[5] - Q[2]*Q[2]*Q[4]
 
-	// } else {
-
-	// Determine which is best, V1, V2 or their midpoint
+	// Candidates for the collapse position, in preference order.
 	midpoint := [3]float64{
 		(e.V1.Coords[0] + e.V2.Coords[0]) / 2,
 		(e.V1.Coords[1] + e.V2.Coords[1]) / 2,
 		(e.V1.Coords[2] + e.V2.Coords[2]) / 2,
 	}
-	v1_error := Q.VertexError(e.V1.Coords[0], e.V1.Coords[1], e.V1.Coords[2])
-	v2_error := Q.VertexError(e.V2.Coords[0], e.V2.Coords[1], e.V2.Coords[2])
-	midpoint_error := Q.VertexError(midpoint[0], midpoint[1], midpoint[2])
 
-	e.Error = Q.VertexError(
-		e.CollapseTarget[0],
-		e.CollapseTarget[1],
-		e.CollapseTarget[2],
-	)
+	best := e.V1.Coords
+	bestError := Q.VertexError(e.V1.Coords[0], e.V1.Coords[1], e.V1.Coords[2])
 
-	if e.Error < v1_error && e.Error < v2_error && e.Error < midpoint_error {
-		fmt.Println("THIS NEVER HAPPENS :( ")
-		fmt.Println("The present implementation of the textbook approach is somehow very broken")
-		fmt.Println("in that the resulting vertex locations are all on a line.")
-	} else if v1_error < v2_error {
-		if v1_error < midpoint_error {
-			e.CollapseTarget = e.V1.Coords
-		} else {
-			e.CollapseTarget = midpoint
+	if v2Error := Q.VertexError(e.V2.Coords[0], e.V2.Coords[1], e.V2.Coords[2]); v2Error < bestError {
+		best = e.V2.Coords
+		bestError = v2Error
+	}
+	if mpError := Q.VertexError(midpoint[0], midpoint[1], midpoint[2]); mpError < bestError {
+		best = midpoint
+		bestError = mpError
+	}
+
+	// Only consider the analytic optimum when the sub-matrix is invertible.
+	if detA != 0 {
+		optimal := [3]float64{
+			(Q[3]*Q[5]*Q[5] - Q[2]*Q[6]*Q[5] - Q[3]*Q[4]*Q[7] + Q[1]*Q[6]*Q[7] + Q[2]*Q[4]*Q[8] - Q[1]*Q[5]*Q[8]) / detA,
+			(Q[2]*Q[6]*Q[2] - Q[3]*Q[5]*Q[2] + Q[3]*Q[1]*Q[7] - Q[0]*Q[6]*Q[7] - Q[2]*Q[1]*Q[8] + Q[0]*Q[5]*Q[8]) / detA,
+			(Q[3]*Q[4]*Q[2] - Q[1]*Q[6]*Q[2] - Q[3]*Q[1]*Q[5] + Q[0]*Q[6]*Q[5] + Q[1]*Q[1]*Q[8] - Q[0]*Q[4]*Q[8]) / detA,
 		}
-	} else {
-		if v2_error < midpoint_error {
-			e.CollapseTarget = e.V2.Coords
-		} else {
-			e.CollapseTarget = midpoint
+		if optimalError := Q.VertexError(optimal[0], optimal[1], optimal[2]); optimalError < bestError {
+			best = optimal
+			bestError = optimalError
 		}
 	}
 
-	// }
-
-	e.Error = Q.VertexError(
-		e.CollapseTarget[0],
-		e.CollapseTarget[1],
-		e.CollapseTarget[2],
-	)
+	e.CollapseTarget = best
+	e.Error = bestError
 }
 
 func (e *edge) collapse(threshold float64) (did_collapse bool) {
